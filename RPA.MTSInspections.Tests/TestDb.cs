@@ -57,6 +57,19 @@ namespace RPA.MTSInspections.Tests
                 }
             }
 
+            // Store-generated Guid keys are assigned up front so foreign keys can be copied to dependents.
+            foreach (var entity in entities)
+            {
+                var keyProperties = context.Model.FindEntityType(entity.GetType()).FindPrimaryKey().Properties;
+
+                if (keyProperties.Count == 1 && keyProperties[0].ClrType == typeof(Guid)
+                    && keyProperties[0].ValueGenerated == ValueGenerated.OnAdd
+                    && IsDefault(keyProperties[0].PropertyInfo.GetValue(entity)))
+                {
+                    keyProperties[0].PropertyInfo.SetValue(entity, Guid.NewGuid());
+                }
+            }
+
             foreach (var entity in entities)
             {
                 var type = context.Model.FindEntityType(entity.GetType());

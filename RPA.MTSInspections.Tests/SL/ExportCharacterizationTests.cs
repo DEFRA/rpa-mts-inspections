@@ -27,7 +27,7 @@ namespace RPA.MTSInspections.Tests.SL
         [
             "Scheme Year", "Number of Months Since Last Inspection", "Number of Inspections Resulting in Failure",
             "Number of Non-Compliance", "Severity of Non-Compliance", "Throughput", "Operating Hours", "Premises Type",
-            "Type of Operation", "Origin of Products Handled", "Nature of Operation"
+            "Type of Operation", "Origin of Products Handled"
         ];
 
         private static readonly string[] BccCriteria =
