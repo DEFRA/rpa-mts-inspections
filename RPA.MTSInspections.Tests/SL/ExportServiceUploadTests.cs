@@ -2,7 +2,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Options;
 using Moq;
 using NUnit.Framework;
-using OfficeOpenXml;
+using ClosedXML.Excel;
 using RPA.MTSInspections.DAL;
 using RPA.MTSInspections.Services;
 using RPA.MTSInspections.SL;
@@ -27,22 +27,30 @@ namespace RPA.MTSInspections.Tests.SL
 
         private static IFormFile Workbook(int sheets, int dataRows, string[] names = null)
         {
-            using var package = new ExcelPackage();
+            using var package = new XLWorkbook();
 
             for (var i = 0; i < sheets; i++)
             {
-                var sheet = package.Workbook.Worksheets.Add(names?[i] ?? $"Sheet{i + 1}");
-                sheet.Cells[1, 1].Value = "Licence";
-                sheet.Cells[1, 2].Value = "Scheme Year";
+                var sheet = package.Worksheets.Add(names?[i] ?? $"Sheet{i + 1}");
+                sheet.Cell(1, 1).Value = "Licence";
+                sheet.Cell(1, 2).Value = "Scheme Year";
 
                 for (var row = 0; row < dataRows; row++)
                 {
-                    sheet.Cells[row + 2, 1].Value = $"L{row}";
-                    sheet.Cells[row + 2, 2].Value = "2018";
+                    sheet.Cell(row + 2, 1).Value = $"L{row}";
+                    sheet.Cell(row + 2, 2).Value = "2018";
                 }
             }
 
-            return Form(package.GetAsByteArray());
+            return Form(ToBytes(package));
+        }
+
+        private static byte[] ToBytes(XLWorkbook workbook)
+        {
+            using var stream = new MemoryStream();
+            workbook.SaveAs(stream);
+
+            return stream.ToArray();
         }
 
         private static IFormFile Form(byte[] bytes, string fileName = "upload.xlsx")
@@ -148,12 +156,12 @@ namespace RPA.MTSInspections.Tests.SL
         [Test]
         public void An_empty_sheet_contributes_no_rows()
         {
-            using var package = new ExcelPackage();
-            package.Workbook.Worksheets.Add("BCC");
-            package.Workbook.Worksheets.Add("PCG");
-            package.Workbook.Worksheets.Add("BLS");
+            using var package = new XLWorkbook();
+            package.Worksheets.Add("BCC");
+            package.Worksheets.Add("PCG");
+            package.Worksheets.Add("BLS");
 
-            var errors = Service().RunAddList(Form(package.GetAsByteArray()));
+            var errors = Service().RunAddList(Form(ToBytes(package)));
 
             Assert.IsEmpty(errors);
         }

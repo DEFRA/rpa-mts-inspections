@@ -8,7 +8,8 @@ using System.Linq;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using System.Data;
-using OfficeOpenXml;
+using ExcelDataReader;
+using System.Text;
 using RPA.MTSInspections.Services;
 using System.Globalization;
 using Microsoft.Extensions.Options;
@@ -17,6 +18,12 @@ namespace RPA.MTSInspections.SL
 {
     public class ExportService : IExportService
     {
+        static ExportService()
+        {
+            // ExcelDataReader constructs its legacy fallback encoding (code page 1252) even for XLSX files.
+            Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+        }
+
         MTSInspectionsContext db;
         ISchemeService schemeService;
         IAuditService auditService;
@@ -870,11 +877,11 @@ namespace RPA.MTSInspections.SL
                 bulkSource.CopyTo(buffer);
                 buffer.Position = 0;
 
-                ExcelPackage ePack;
+                IExcelDataReader reader;
 
                 try
                 {
-                    ePack = new ExcelPackage(buffer);
+                    reader = ExcelReaderFactory.CreateOpenXmlReader(buffer);
                 }
                 catch (Exception)
                 {
@@ -883,9 +890,9 @@ namespace RPA.MTSInspections.SL
                     return null;
                 }
 
-                using (ePack)
+                using (reader)
                 {
-                    if (ePack.Workbook.Worksheets.Count < 3)
+                    if (reader.ResultsCount < 3)
                     {
                         AddToErrorLog("", "", "The workbook must contain the three template worksheets");
                         return null;
@@ -897,7 +904,7 @@ namespace RPA.MTSInspections.SL
 
                     for (int i = 1; i < 4; i++)
                     {
-                        DataTable table = BulkData(ePack, i);
+                        DataTable table = BulkData(reader);
 
                         if (table == null)
                         {
@@ -905,6 +912,7 @@ namespace RPA.MTSInspections.SL
                         }
 
                         tables.Add(table);
+                        reader.NextResult();
                     }
 
                     return tables;
@@ -913,37 +921,58 @@ namespace RPA.MTSInspections.SL
         }
 
         //method to convert excel template data to DataTable we can use.
-        private DataTable BulkData(ExcelPackage ePack, int i)
+        private DataTable BulkData(IExcelDataReader reader)
         {
             DataTable BulkSource = new DataTable("BulkSource");
 
             bool firstRowIsHeader = true;
 
-            // i is the 1-based tab position; the indexer is 1-based on .NET Framework but 0-based in the .NET Standard build of EPPlus
-            ExcelWorksheet ws = ePack.Workbook.Worksheets.ElementAt(i - 1);
+            string sheetName = reader.Name;
 
-            // An empty worksheet has no dimension and simply contributes no rows.
-            if (ws.Dimension == null)
+            // Reads at most MaxRowsPerSheet + 2 rows so an oversized worksheet is rejected without loading it all.
+            var rows = new List<object[]>();
+            int columnCount = 0;
+
+            while (reader.Read())
             {
-                BulkSource.TableName = ws.Name;
+                var values = new object[reader.FieldCount];
+
+                for (int c = 0; c < values.Length; c++)
+                {
+                    values[c] = reader.GetValue(c);
+                }
+
+                rows.Add(values);
+                columnCount = Math.Max(columnCount, values.Length);
+
+                if (rows.Count - 1 > uploadOptions.MaxRowsPerSheet)
+                {
+                    break;
+                }
+            }
+
+            // An empty worksheet simply contributes no rows.
+            if (rows.Count == 0)
+            {
+                BulkSource.TableName = sheetName;
 
                 return BulkSource;
             }
 
-            if (ws.Dimension.End.Row - 1 > uploadOptions.MaxRowsPerSheet)
+            if (rows.Count - 1 > uploadOptions.MaxRowsPerSheet)
             {
-                AddToErrorLog("", ws.Name, "The worksheet has more rows than the maximum allowed");
+                AddToErrorLog("", sheetName, "The worksheet has more rows than the maximum allowed");
                 return null;
             }
 
             //Get the number of columns and the headers of each column
 
-            for (int xx = 1; xx <= ws.Dimension.End.Column; xx++)
+            for (int xx = 1; xx <= columnCount; xx++)
             {
                 string data = "";
-                if (ws.Cells[1, xx].Value != null)
+                if (Cell(rows, 1, xx) != null)
                 {
-                    data = ws.Cells[1, xx].Value.ToString();
+                    data = Cell(rows, 1, xx).ToString();
 
                     string columnName = firstRowIsHeader ? data : "column" + xx.ToString();
                     BulkSource.Columns.Add(columnName);
@@ -956,7 +985,7 @@ namespace RPA.MTSInspections.SL
             //Get the data in each row of the spreadsheet
                         
 
-            for (int excelRow = first; excelRow <= ws.Dimension.End.Row; excelRow++)
+            for (int excelRow = first; excelRow <= rows.Count; excelRow++)
             {
                 DataRow rw = BulkSource.NewRow();
                 //BulkSource.Rows.Add(rw);
@@ -964,9 +993,9 @@ namespace RPA.MTSInspections.SL
                 for (int excelCol = 1; excelCol <= BulkSource.Columns.Count; excelCol++)
                 {
                     string data = "";
-                    if (ws.Cells[excelRow, excelCol].Value != null)
+                    if (Cell(rows, excelRow, excelCol) != null)
                     {
-                        data = ws.Cells[excelRow, excelCol].Value.ToString();
+                        data = Cell(rows, excelRow, excelCol).ToString();
                     }
                     rw[excelCol - 1] = data;
                 }
@@ -981,11 +1010,15 @@ namespace RPA.MTSInspections.SL
                 }
             }
 
-            BulkSource.TableName = ws.Name;
+            BulkSource.TableName = sheetName;
 
             return BulkSource;
 
         }
+
+        // 1-based row/column lookup; short rows and empty cells read as null.
+        private static object Cell(List<object[]> rows, int row, int column) =>
+            row <= rows.Count && column <= rows[row - 1].Length ? rows[row - 1][column - 1] : null;
 
         public void AddTableData(DataRow row, string tableName)
         {
