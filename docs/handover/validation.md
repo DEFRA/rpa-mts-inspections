@@ -1,7 +1,7 @@
 # Validation
 
-Results from the current local working tree. The application targets `net10.0`; this environment has the .NET SDK
-11.0.101. No production service or credentials were used.
+Results from the working tree at commit `30244db` plus the Dockerfile label change (see L2). The application targets
+`net10.0`; this environment has the .NET SDK 11.0.101. No production service or credentials were used.
 
 ## Environment
 
@@ -9,45 +9,48 @@ Results from the current local working tree. The application targets `net10.0`; 
 |---|---|
 | Host | Windows development workstation |
 | .NET SDK (`dotnet --version`) | 11.0.101 |
-| SQL test service | SQL Server LocalDB `MSSQLLocalDB`, version 17.0.4025.3; running |
-| Container tooling | Docker client 29.7.2; Docker Engine was not reachable |
-| Source | Branch `02-cloud-readiness`; working tree has uncommitted changes |
+| SQL test service | LocalDB not running (SQL tests skipped); disposable SQL Server 2022 container used for smoke tests |
+| Container tooling | Docker 29.10.1; engine reachable |
+| Source | Branch `02-cloud-readiness`; uncommitted Dockerfile and handover documents |
 | App target | `net10.0` |
 
 ## Build and tests
 
 | Check | Command | Result |
 |---|---|---|
-| Release build | `dotnet build .\RPA.MTSInspections.sln -c Release` | Succeeded, 0 errors, 4 warnings. NU1903 reported the high-severity advisory for `Microsoft.Bcl.Cryptography` 10.0.2 in both projects. |
-| Full tests | `dotnet test .\RPA.MTSInspections.sln -c Release --no-build` | 277 total: 266 passed, 11 failed, 0 skipped. The SQL Server provider fixture reached LocalDB, then migration setup failed with SQL Server error 1785: `FK_PlantOptions_Schemes_SchemeId` may cause cycles or multiple cascade paths. |
-| Non-SQL tests | `dotnet test .\RPA.MTSInspections.sln -c Release --no-build --filter "Category!=SqlServer"` | 266 passed, 0 failed, 0 skipped. |
-| Container image | `docker build -t mts-inspections:local .` | Not run: the Docker client could not connect to `dockerDesktopLinuxEngine`. The Dockerfile currently labels the image title/vendor and parent image only; it does not accept or stamp version, source revision, or build date. |
-
-The 11 SQL Server failures are not LocalDB availability skips: LocalDB was running and the fixture created its scratch
-database before the migration failed. See L1 in [known-limitations.md](./known-limitations.md). The NU1903 advisory is
-tracked as L6.
+| Release build | `dotnet build .\RPA.MTSInspections.sln -c Release` | Succeeded, 0 errors, 4 warnings. NU1903 reported the high-severity advisory for `Microsoft.Bcl.Cryptography` 10.0.2 (L6). |
+| Full tests | `dotnet test .\RPA.MTSInspections.sln -c Release --no-build` | 277 total: 266 passed, 0 failed, 11 skipped. The 11 SQL Server tests are skipped because the fixture hardcodes LocalDB, which is not running here. An earlier run with LocalDB running failed those 11 with SQL error 1785 (L1). |
+| Container image | `docker build -t mts-handover:app --build-arg BUILD_VERSION=<v> --build-arg VCS_REF=$(git rev-parse HEAD) --build-arg BUILD_DATE=<utc> .` | Not built: `dotnet restore` inside the container failed with NU1301 (SSL failure reaching `api.nuget.org`). The Dockerfile now maps the three arguments to `org.opencontainers.image.version`, `revision` and `created`. |
+| Version command | Same `docker build` command as above | This is the build command for the delivered commit; images are local and are not rebuilt for the handover. |
 
 ## Smoke tests
 
-The app was launched from the Release output in Development with placeholder identity configuration and an
-intentionally unreachable SQL endpoint. The host was stopped after the probes.
+Run against the Release app (in Development) on a disposable SQL Server 2022 container. A test stand-in host used the
+real application services and pipeline but replaced Entra with a handler granting all four roles. The migration was
+applied from the `--script` output with one change: `FK_PlantOptions_Schemes_SchemeId` set to `NO ACTION` (see L1).
+The repository was not changed for the test.
 
 | # | Smoke test | Result | Evidence |
 |---|---|---|---|
-| S1 | Start the application and request `/health/live` | Passed | `dotnet .\RPA.MTSInspections\bin\Release\net10.0\RPA.MTSInspections.dll`; ASP.NET Core logged “Application started”; `curl.exe -k` returned HTTP 200 from `/health/live`. |
-| S2 | Request `/health/ready` with the isolated SQL endpoint unreachable | Returned expected 503 | `curl.exe -k` returned HTTP 503. This verifies the readiness failure path only; it does not validate SQL connectivity. |
-| S3 | Generate the DBA migration script using the schema utility | Passed | `dotnet .\RPA.MTSInspections\bin\Release\net10.0\RPA.MTSInspections.dll --script <temporary .sql file>` wrote 6,770 characters; the generated script contained `Plants` and `__EFMigrationsHistory`. The command used a non-routable placeholder connection setting and generated SQL from migration metadata; it did not connect to a database. The temporary file was deleted. |
-| S4 | Exercise an inspection, risk calculation, import, and export through a started app | Not run | No seeded disposable SQL database or test identity was available, and the SQL migration tests currently fail. The unit/HTTP suite is not a substitute for this end-to-end smoke test. |
+| S1 | `/health/live` | Passed | HTTP 200. |
+| S2 | `/health/ready` with SQL unreachable | Expected 503 | Readiness failure path only. |
+| S3 | DBA script via `--script` | Passed | Wrote the script; no database connection. |
+| S4 | `--migrate` on a clean SQL Server 2022 | **Failed** | SQL error 1785 on `FK_PlantOptions_Schemes_SchemeId` (L1). |
+| S5 | Page loads: `/`, `/Plant`, `/Export`, `/Admin`, `/Admin/Plants`, `/Admin/AdminIndex`, `/Admin/SccOptions`, `/Admin/BlsOptions` | Passed | HTTP 200 each. |
+| S6 | Create plant (`POST /Admin/Create`) | Passed | 302 to `/Admin/Plants`; the plant is listed. |
+| S7 | All 16 CSV exports (`POST /Export/ExportCSV`, options 1–16) | Passed | HTTP 200, `text/csv`, on a database with seeded SCC criteria. |
+| S8 | Save an SCC inspection (`POST /Scheme/SCCSchemePost`), the primary function | **Failed** | HTTP 500: `NullReferenceException` at `SchemeController.cs` line 1685, because `Option.Criteria` is null (L7). No risk score or audit row was written. |
+| S9 | BLS/BCC/PCG scheme Details pages | Failed (data) | HTTP 500: no criteria were seeded for those schemes (L8). |
+| S10 | Bulk import (`/Export/_ImportPartial`) | Not run | Needs an xlsx file and is destructive. |
 
-The observed liveness and readiness results satisfy only a preliminary startup check. The schema-script CLI was
-exercised, but no primary inspection workflow was smoke-tested; see L1 and L3.
+No inspection could be saved, so risk calculation was not demonstrated. See L1, L7 and L8.
 
 ## Not run here
 
-- Docker image build, image-label verification, registry push, and Azure Container Apps deployment.
+- Image build, image-label verification, registry push, and Azure Container Apps deployment.
 - Live Microsoft Entra sign-in, role assignment, and production audit-claim behavior.
 - Azure SQL with managed identity, Blob Storage/Key Vault shared Data Protection, and Application Insights ingestion.
-- Database-backed business workflows using approved disposable data.
+- Bulk import, risk calculation and recalculate.
 - Browser acceptance in production or other downstream environments.
 
 These checks require the downstream owners and environments listed in [integrations.md](./integrations.md).
