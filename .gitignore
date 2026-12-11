@@ -237,6 +237,12 @@ FakesAssemblies/
 # GhostDoc plugin setting file
 *.GhostDoc.xml
 
+# Generated WCAG assessment evidence (scan configs remain under tests/Accessibility).
+docs/accessibility/wcag-scan-results.json
+docs/accessibility/wcag-assessment.json
+docs/accessibility/wcag-2.2-report.html
+docs/accessibility/wcag-2.2-summary.json
+
 # Node.js Tools for Visual Studio
 .ntvs_analysis.dat
 node_modules/
