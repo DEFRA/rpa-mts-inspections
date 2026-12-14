@@ -85,7 +85,7 @@ namespace RPA.MTSInspections.Migrations
                         column: x => x.SchemeId,
                         principalTable: "Schemes",
                         principalColumn: "SchemeId",
-                        onDelete: ReferentialAction.Cascade);
+                        onDelete: ReferentialAction.Restrict);
                 });
 
             migrationBuilder.CreateTable(

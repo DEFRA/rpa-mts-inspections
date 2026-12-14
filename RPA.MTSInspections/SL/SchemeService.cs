@@ -124,7 +124,7 @@ namespace RPA.MTSInspections.SL
                 SchemeId = SchemeId,
                 Scheme = db.Scheme.Where(x => x.SchemeId == SchemeId).FirstOrDefault(),
                 OptionId = optionId,
-                Option = db.Option.Where(x => x.OptionId == optionId).FirstOrDefault()
+                Option = db.Option.Include(x => x.Criteria).Where(x => x.OptionId == optionId).FirstOrDefault()
             };
 
             return newPlantOption;

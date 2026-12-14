@@ -36,7 +36,12 @@ namespace RPA.MTSInspections.DAL
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             modelBuilder.Entity<Scheme>().ToTable("Schemes");
-            modelBuilder.Entity<Criteria>().ToTable("Criteria");
+            modelBuilder.Entity<Criteria>(entity =>
+            {
+                entity.ToTable("Criteria");
+                // Restrict avoids SQL Server error 1785: Schemes would otherwise reach PlantOptions by two cascade paths.
+                entity.HasOne(x => x.Scheme).WithMany().HasForeignKey(x => x.SchemeId).OnDelete(DeleteBehavior.Restrict);
+            });
             modelBuilder.Entity<Option>().ToTable("Options");
             modelBuilder.Entity<Plant>().ToTable("Plants");
 

@@ -296,6 +296,20 @@ namespace RPA.MTSInspections.Tests.SL
         }
 
         [Test]
+        public void Test_CreateNewPlantOption_LoadsOptionCriteria()
+        {
+            using var fresh = db.NewContext();
+            var option = fresh.Option.First(o => fresh.Criteria.Any(c => c.CriteriaId == o.CriteriaId));
+            var plant = fresh.Plant.First();
+            var scheme = fresh.Scheme.First();
+
+            var result = new SchemeService(fresh).CreateNewPlantOption(plant.PlantId, scheme.SchemeId, option.OptionId);
+
+            Assert.IsNotNull(result.Option);
+            Assert.IsNotNull(result.Option.Criteria);
+        }
+
+        [Test]
         public void Test_GetPlantOptions()
         {
             //Arrange

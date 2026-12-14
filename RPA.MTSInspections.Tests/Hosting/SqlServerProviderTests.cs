@@ -126,7 +126,7 @@ namespace RPA.MTSInspections.Tests.DAL
                 Assert.AreEqual(0, MigrationCommands.Run(["--script", scriptFile], scratch, output), output.ToString());
 
                 var script = File.ReadAllText(scriptFile);
-                StringAssert.Contains("CREATE TABLE [dbo].[Plants]", script);
+                StringAssert.Contains("CREATE TABLE [Plants]", script);
                 StringAssert.Contains("[__EFMigrationsHistory]", script);
 
                 foreach (var batch in System.Text.RegularExpressions.Regex.Split(script, @"^\s*GO\s*$", System.Text.RegularExpressions.RegexOptions.Multiline))

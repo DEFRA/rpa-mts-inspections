@@ -249,7 +249,7 @@ namespace RPA.MTSInspections.Migrations
                     b.HasOne("RPA.MTSInspections.Models.Scheme", "Scheme")
                         .WithMany()
                         .HasForeignKey("SchemeId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                                    .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
                     b.Navigation("Scheme");
