@@ -39,6 +39,7 @@ refuses to start without them. Keep credentials out of Git and images.
 | `AzureAd__Instance` | HTTPS authority; defaults to `https://login.microsoftonline.com/`. |
 | `Authorization__Roles__BasicAccess`, `SupportTeam`, `Inspector`, `Admin` | Entra app-role **values**. Defaults `MTS.BasicAccess`, `MTS.SupportTeam`, `MTS.Inspector`, `MTS.Admin`; must be four different token-safe values. |
 | `Identity__AuditNameClaimType` | Required claim type for the audit user name (for example `preferred_username`). No fallback. |
+| `Authentication__InactivityTimeoutMinutes` | Minutes of inactivity before the sign-in cookie expires and the user is challenged through Entra ID again (sliding expiration). Defaults to `30` when unset; must be a positive integer. |
 | `ConnectionStrings__MTSInspectionsContext` | Required SQL connection string. Outside Development it may not use Integrated Security or `TrustServerCertificate`. Use `Authentication=Active Directory Managed Identity;User Id=<client id>` with Azure SQL. |
 | `AllowedHosts` | Required explicit hostnames separated by semicolons; no wildcards, schemes, ports or paths. |
 | `HttpsRedirection__HttpsPort` | External HTTPS port; defaults to 443. |

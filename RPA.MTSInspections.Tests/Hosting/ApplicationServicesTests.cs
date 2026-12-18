@@ -1,6 +1,8 @@
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 using Moq;
 using NUnit.Framework;
 using RPA.MTSInspections.Services;
@@ -50,6 +52,26 @@ namespace RPA.MTSInspections.Tests.Hosting
             var configuration = new ConfigurationBuilder().AddInMemoryCollection(ValidSettings()).Build();
 
             Assert.DoesNotThrow(() => new ServiceCollection().AddMtsApplication(configuration, Environment("Production")));
+        }
+
+        // DDTS NFR: user sessions must terminate after inactivity and require re-authentication
+        // before access resumes. Sliding expiration renews the cookie on activity but lets it lapse
+        // after 30 minutes idle, at which point the authenticated-user fallback policy forces an
+        // Entra ID sign-in challenge on the next request.
+        [Test]
+        public void Cookie_expires_after_thirty_minutes_of_inactivity()
+        {
+            var configuration = new ConfigurationBuilder().AddInMemoryCollection(ValidSettings()).Build();
+            var services = new ServiceCollection();
+            services.AddLogging();
+            services.AddMtsApplication(configuration, Environment("Production"));
+            using var provider = services.BuildServiceProvider();
+
+            var cookie = provider.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>()
+                .Get(CookieAuthenticationDefaults.AuthenticationScheme);
+
+            Assert.That(cookie.ExpireTimeSpan, Is.EqualTo(TimeSpan.FromMinutes(30)));
+            Assert.That(cookie.SlidingExpiration, Is.True);
         }
 
         [TestCase("AzureAd:TenantId")]
@@ -159,6 +181,39 @@ namespace RPA.MTSInspections.Tests.Hosting
             settings[key] = value;
 
             Register(settings);
+        }
+
+        [TestCase("Authentication:InactivityTimeoutMinutes", "0")]
+        [TestCase("Authentication:InactivityTimeoutMinutes", "-5")]
+        [TestCase("Authentication:InactivityTimeoutMinutes", "not-a-number")]
+        public void Invalid_inactivity_timeout_fails_start_up(string key, string value)
+        {
+            var settings = ValidSettings();
+            settings[key] = value;
+
+            var exception = Register(settings);
+
+            Assert.That(exception.Message, Does.Contain("Authentication:InactivityTimeoutMinutes"));
+        }
+
+        // DDTS NFR: sessions must terminate after inactivity and require re-authentication. The idle
+        // threshold defaults to 30 minutes but is configurable via Authentication:InactivityTimeoutMinutes.
+        [TestCase("15", 15)]
+        [TestCase("90", 90)]
+        public void Cookie_inactivity_timeout_is_configurable(string configuredMinutes, int expectedMinutes)
+        {
+            var settings = ValidSettings();
+            settings["Authentication:InactivityTimeoutMinutes"] = configuredMinutes;
+            var configuration = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
+            var services = new ServiceCollection();
+            services.AddLogging();
+            services.AddMtsApplication(configuration, Environment("Production"));
+            using var provider = services.BuildServiceProvider();
+
+            var cookie = provider.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>()
+                .Get(CookieAuthenticationDefaults.AuthenticationScheme);
+
+            Assert.That(cookie.ExpireTimeSpan, Is.EqualTo(TimeSpan.FromMinutes(expectedMinutes)));
         }
     }
 }

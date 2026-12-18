@@ -23,7 +23,7 @@ public sealed class UploadOptions
 
 public static class ApplicationServices
 {
-    private sealed record Settings(Guid TenantId, MtsRoleOptions Roles, string AuditClaim, string ConnectionString, int HttpsPort);
+    private sealed record Settings(Guid TenantId, MtsRoleOptions Roles, string AuditClaim, string ConnectionString, int HttpsPort, int InactivityTimeoutMinutes);
 
     /// <summary>
     /// Registers authentication, authorization, data access and runtime services. Required external settings are
@@ -118,6 +118,10 @@ public static class ApplicationServices
             httpsPort is < 1 or > 65535)
             throw new InvalidOperationException("HttpsRedirection:HttpsPort must be a valid HTTPS port.");
 
+        if (!int.TryParse(configuration["Authentication:InactivityTimeoutMinutes"] ?? "30", out var inactivityTimeoutMinutes) ||
+            inactivityTimeoutMinutes <= 0)
+            throw new InvalidOperationException("Authentication:InactivityTimeoutMinutes must be a positive number of minutes.");
+
         if (!string.IsNullOrWhiteSpace(configuration["ConnectionStrings:IDTSecurityConnection"]))
             throw new InvalidOperationException("ConnectionStrings:IDTSecurityConnection is obsolete: roles now come from Entra app roles. Remove the setting.");
 
@@ -125,7 +129,7 @@ public static class ApplicationServices
         if (upload.MaxFileBytes < 1 || upload.MaxRowsPerSheet < 1)
             throw new InvalidOperationException("Upload:MaxFileBytes and Upload:MaxRowsPerSheet must be positive.");
 
-        return new Settings(tenantId, roles, auditClaim, connectionString, httpsPort);
+        return new Settings(tenantId, roles, auditClaim, connectionString, httpsPort, inactivityTimeoutMinutes);
     }
 
     private static void AddIdentity(IServiceCollection services, IConfiguration configuration, Settings settings)
@@ -196,7 +200,10 @@ public static class ApplicationServices
             options.Cookie.SameSite = SameSiteMode.Lax;
             options.Cookie.Path = "/";
             options.AccessDeniedPath = "/Account/AccessDenied";
-            options.ExpireTimeSpan = TimeSpan.FromMinutes(30);
+            // DDTS NFR: terminate sessions after inactivity and require re-authentication. Sliding
+            // expiration renews the cookie on activity; the idle threshold is configurable so it can
+            // be tuned per environment without a code change, and defaults to 30 minutes when unset.
+            options.ExpireTimeSpan = TimeSpan.FromMinutes(settings.InactivityTimeoutMinutes);
             options.SlidingExpiration = true;
         });
 
